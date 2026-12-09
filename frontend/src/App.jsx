@@ -1,7 +1,18 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import './App.css';
 
 const API_BASE_URL = (import.meta.env.API_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+
+const formatMessageTime = (msg) => {
+  if (msg.timestamp) return msg.timestamp;
+  if (msg.created_at) {
+    const dt = new Date(msg.created_at.endsWith('Z') ? msg.created_at : `${msg.created_at}Z`);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  }
+  return 'Just now';
+};
 
 const EXAMPLE_QUESTIONS = [
   { text: "What is your refund policy?", category: "Refund", icon: "💳" },
@@ -98,9 +109,29 @@ function App() {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  const isStaff = currentUser && (currentUser.role === 'agent' || currentUser.role === 'admin');
+  const isStaff = Boolean(currentUser && (currentUser.role === 'agent' || currentUser.role === 'admin'));
 
-  const authFetch = async (url, options = {}) => {
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem('supportai_token');
+    localStorage.removeItem('supportai_user');
+    setAuthToken('');
+    setCurrentUser(null);
+    setAuthMode('login');
+    setAuthError('');
+    setMessages([]);
+    setActiveTicketId(null);
+    setSelectedTicket(null);
+    setAgentTickets([]);
+    setTicketConversation([]);
+    setAgentReplyText('');
+    setAnalytics(null);
+    setEvalReport(null);
+    setKnowledgeDocs([]);
+    setUploadStatus('');
+    setActiveTab('chat');
+  }, []);
+
+  const authFetch = useCallback(async (url, options = {}) => {
     const headers = {
       ...(options.headers || {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -111,9 +142,9 @@ function App() {
       throw new Error('Session expired. Please sign in again.');
     }
     return res;
-  };
+  }, [authToken, handleLogout]);
 
-  const extractErrorDetail = async (res, fallback) => {
+  const extractErrorDetail = useCallback(async (res, fallback) => {
     try {
       const rawText = await res.text();
       if (!rawText) return `${fallback} (HTTP ${res.status})`;
@@ -131,9 +162,72 @@ function App() {
     } catch {
       return `Backend returned HTTP ${res.status}. If hosted on Render, wait ~30s for cold-start or check API_URL & CORS_ORIGINS.`;
     }
-  };
+  }, []);
 
-  // Validate stored token on mount (only log out on explicit 401)
+  const loadTicketDetails = useCallback(async (tId) => {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/api/agent/tickets/${tId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedTicket(data.ticket);
+        setTicketConversation(data.conversation || []);
+        setAgentReplyText(data.ticket.ai_draft_response || '');
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [authFetch]);
+
+  const fetchAgentTickets = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/api/agent/tickets?status=${agentFilter}`);
+      if (res.ok) {
+        const data = await res.json();
+        setAgentTickets(data.tickets || []);
+        if (data.tickets && data.tickets.length > 0 && !selectedTicket) {
+          loadTicketDetails(data.tickets[0].id);
+        }
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [agentFilter, authFetch, loadTicketDetails, selectedTicket]);
+
+  const fetchAnalytics = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/api/admin/analytics`);
+      if (res.ok) {
+        setAnalytics(await res.json());
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [authFetch]);
+
+  const fetchEvalReport = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/api/admin/evals`);
+      if (res.ok) {
+        setEvalReport(await res.json());
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [authFetch]);
+
+  const fetchKnowledgeDocs = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/api/admin/knowledge`);
+      if (res.ok) {
+        const data = await res.json();
+        setKnowledgeDocs(data.documents || []);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [authFetch]);
+
+  // Validate stored token when authToken is present (only log out on explicit 401)
   useEffect(() => {
     if (!authToken) return;
     fetch(`${API_BASE_URL}/api/auth/me`, {
@@ -155,7 +249,7 @@ function App() {
       .catch(() => {
         // Keep token on transient network/cold-start errors
       });
-  }, []);
+  }, [authToken, handleLogout]);
 
   useEffect(() => {
     if (activeTab === 'chat') {
@@ -174,7 +268,7 @@ function App() {
     } else if (activeTab === 'knowledge') {
       fetchKnowledgeDocs();
     }
-  }, [activeTab, agentFilter, authToken, isStaff]);
+  }, [activeTab, authToken, isStaff, fetchAgentTickets, fetchAnalytics, fetchEvalReport, fetchKnowledgeDocs]);
 
   useEffect(() => {
     if (!activeTicketId || activeTab !== 'chat' || !authToken) return;
@@ -192,7 +286,7 @@ function App() {
       }
     }, 4000);
     return () => clearInterval(interval);
-  }, [activeTicketId, sessionId, messages.length, activeTab, authToken]);
+  }, [activeTicketId, sessionId, messages.length, activeTab, authToken, authFetch]);
 
   // ------------------------------------------------------------------------
   // Auth Handlers
@@ -245,27 +339,6 @@ function App() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('supportai_token');
-    localStorage.removeItem('supportai_user');
-    setAuthToken('');
-    setCurrentUser(null);
-    setAuthMode('login');
-    setAuthError('');
-    setMessages([]);
-    setActiveTicketId(null);
-    setSelectedTicket(null);
-    setAgentTickets([]);
-    setTicketConversation([]);
-    setAgentReplyText('');
-    setAnalytics(null);
-    setEvalReport(null);
-    setKnowledgeDocs([]);
-    setUploadStatus('');
-    setActiveTab('chat');
-  };
-
-  // ------------------------------------------------------------------------
   // Customer Chat Functions
   // ------------------------------------------------------------------------
   const handleSendMessage = async (textToSend) => {
@@ -360,7 +433,7 @@ function App() {
   const handleFeedback = async (msgId, rating, escalate = false) => {
     setFeedbackGiven((prev) => ({ ...prev, [msgId]: rating }));
     try {
-      await authFetch(`${API_BASE_URL}/api/feedback`, {
+      const res = await authFetch(`${API_BASE_URL}/api/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -370,8 +443,20 @@ function App() {
           escalate_to_human: escalate
         }),
       });
-      if (escalate) {
-        handleEscalateToHuman();
+      if (res.ok) {
+        const data = await res.json();
+        if (escalate && data.ticket_id) {
+          setActiveTicketId(data.ticket_id);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `sys_${Date.now()}`,
+              sender: 'system',
+              text: `Ticket #${data.ticket_id} created from feedback. A human support specialist will review your session.`,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            }
+          ]);
+        }
       }
     } catch {
       // ignore
@@ -394,38 +479,6 @@ function App() {
     inputRef.current?.focus();
   };
 
-  // ------------------------------------------------------------------------
-  // Staff Desk, Analytics, Evals & Knowledge Functions
-  // ------------------------------------------------------------------------
-  const fetchAgentTickets = async () => {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/api/agent/tickets?status=${agentFilter}`);
-      if (res.ok) {
-        const data = await res.json();
-        setAgentTickets(data.tickets || []);
-        if (data.tickets && data.tickets.length > 0 && !selectedTicket) {
-          loadTicketDetails(data.tickets[0].id);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const loadTicketDetails = async (tId) => {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/api/agent/tickets/${tId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSelectedTicket(data.ticket);
-        setTicketConversation(data.conversation || []);
-        setAgentReplyText(data.ticket.ai_draft_response || '');
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const handleAgentSendReply = async (useDraft = false) => {
     if (!selectedTicket) return;
     const textToSend = useDraft ? (selectedTicket.ai_draft_response || '') : agentReplyText;
@@ -444,45 +497,13 @@ function App() {
       });
       if (res.ok) {
         setAgentReplyText('');
-        fetchAgentTickets();
-        loadTicketDetails(selectedTicket.id);
+        await fetchAgentTickets();
+        await loadTicketDetails(selectedTicket.id);
+      } else {
+        setErrorMessage(await extractErrorDetail(res, 'Failed to send specialist reply'));
       }
-    } catch {
-      // ignore
-    }
-  };
-
-  const fetchAnalytics = async () => {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/api/admin/analytics`);
-      if (res.ok) {
-        setAnalytics(await res.json());
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const fetchEvalReport = async () => {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/api/admin/evals`);
-      if (res.ok) {
-        setEvalReport(await res.json());
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const fetchKnowledgeDocs = async () => {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/api/admin/knowledge`);
-      if (res.ok) {
-        const data = await res.json();
-        setKnowledgeDocs(data.documents || []);
-      }
-    } catch {
-      // ignore
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to send specialist reply');
     }
   };
 
@@ -503,10 +524,10 @@ function App() {
         setNewDocContent('');
         fetchKnowledgeDocs();
       } else {
-        setUploadStatus('Failed to upload document.');
+        setUploadStatus(`Upload failed: ${await extractErrorDetail(res, 'Invalid document')}`);
       }
-    } catch {
-      setUploadStatus('Error connecting to server.');
+    } catch (err) {
+      setUploadStatus(err.message || 'Error connecting to server.');
     }
   };
 
@@ -835,7 +856,7 @@ function App() {
                         )}
                       </div>
 
-                      <div className="msg-timestamp">{msg.timestamp || 'Just now'}</div>
+                      <div className="msg-timestamp">{formatMessageTime(msg)}</div>
                     </div>
                   ))}
 

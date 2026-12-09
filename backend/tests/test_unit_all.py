@@ -238,3 +238,13 @@ def test_api_full_rbac_and_workflow():
     # Empty knowledge upload -> 400
     assert client.post("/api/admin/knowledge/upload", headers=a_hdr, json={"title": "", "content": ""}).status_code == 400
     assert client.get("/api/admin/knowledge", headers=a_hdr).status_code == 200
+
+
+def test_dynamic_ingest_blocks_path_traversal(tmp_path, monkeypatch):
+    import dynamic_ingest
+    monkeypatch.setattr(dynamic_ingest, "KNOWLEDGE_DIR", tmp_path)
+    res = dynamic_ingest.ingest_custom_document("../../escape_test", "## Safe\nOnly inside knowledge dir.")
+    assert res["status"] == "success"
+    assert res["title"] == "escape_test.txt"
+    assert (tmp_path / "escape_test.txt").exists()
+    assert not (tmp_path.parent.parent / "escape_test.txt").exists()

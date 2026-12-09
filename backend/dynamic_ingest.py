@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import rag
@@ -9,26 +10,32 @@ KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
 def ingest_custom_document(title: str, content: str) -> Dict[str, Any]:
     """
     Dynamically ingests custom policy or FAQ text into ChromaDB and saves to knowledge directory.
-    Returns chunk count and ingestion status.
+    Sanitizes filenames to prevent path traversal outside KNOWLEDGE_DIR.
     """
     if not title or not content or not content.strip():
         raise ValueError("Document title and content cannot be empty.")
 
-    # Ensure title has .txt extension
-    clean_title = title.strip().replace(" ", "_").lower()
-    if not clean_title.endswith(".txt"):
-        clean_title += ".txt"
+    # Sanitize filename strictly to prevent directory traversal
+    raw_name = Path(title.strip()).name
+    safe_name = re.sub(r"[^a-z0-9._-]", "_", raw_name.replace(" ", "_").lower()).strip("._")
+    if not safe_name:
+        raise ValueError("Document title must contain valid alphanumeric characters.")
+    if not safe_name.endswith(".txt"):
+        safe_name += ".txt"
 
-    # Save to disk for durability
-    file_path = KNOWLEDGE_DIR / clean_title
+    KNOWLEDGE_DIR.mkdir(parents=True, exist_ok=True)
+    file_path = (KNOWLEDGE_DIR / safe_name).resolve()
+    if file_path.parent != KNOWLEDGE_DIR.resolve():
+        raise ValueError("Invalid document filename.")
+
     file_path.write_text(content.strip(), encoding="utf-8")
 
     # Chunk and index into ChromaDB
-    doc = {"source": clean_title, "content": content.strip(), "text": content.strip()}
+    doc = {"source": safe_name, "content": content.strip(), "text": content.strip()}
     chunks = rag.split_into_chunks([doc])
 
     if not chunks:
-        return {"title": clean_title, "chunks_added": 0, "status": "empty"}
+        return {"title": safe_name, "chunks_added": 0, "status": "empty"}
 
     client = rag.get_chroma_client()
     embedding_fn = rag.get_embedding_function()
@@ -49,7 +56,7 @@ def ingest_custom_document(title: str, content: str) -> Dict[str, Any]:
     )
 
     return {
-        "title": clean_title,
+        "title": safe_name,
         "chunks_added": len(chunks),
         "status": "success"
     }

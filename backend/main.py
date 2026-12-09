@@ -25,13 +25,19 @@ EVAL_REPORT_PATH = Path(__file__).resolve().parent / "evaluation" / "latest_repo
 
 
 def _ensure_knowledge_indexed() -> int:
-    """Auto-indexes knowledge/ into ChromaDB on startup if collection is missing or empty."""
+    """
+    Auto-indexes knowledge/ into ChromaDB on startup if collection is missing, empty,
+    or incompatible with the configured embedding provider dimensions.
+    """
     try:
         client = rag.get_chroma_client()
         ef = rag.get_embedding_function()
         col = client.get_collection(name=rag.COLLECTION_NAME, embedding_function=ef)
-        if col.count() > 0:
-            return col.count()
+        count = col.count()
+        if count > 0:
+            # Verify vector dimension matches active embedding provider
+            col.query(query_texts=["dimension check"], n_results=1)
+            return count
     except Exception:
         pass
     try:
