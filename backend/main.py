@@ -64,7 +64,7 @@ app = FastAPI(
 # Configurable CORS for local dev + hosted frontend domains (Vercel / Netlify)
 raw_origins = os.getenv(
     "CORS_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+    "https://customersupport-delta-two.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
 )
 allowed_origins = [o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()]
 allow_all = "*" in allowed_origins

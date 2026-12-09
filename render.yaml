@@ -14,7 +14,7 @@ services:
       - key: DEMO_MODE
         value: "true"
       - key: CORS_ORIGINS
-        value: https://localhost:5173,http://localhost:5173
+        value: https://customersupport-delta-two.vercel.app,http://localhost:5173
       - key: JWT_SECRET
         generateValue: true
       - key: GEMINI_API_KEY

@@ -251,12 +251,13 @@ def test_dynamic_ingest_blocks_path_traversal(tmp_path, monkeypatch):
 
 
 def test_vercel_cors_preflight_allowed():
-    res = client.options(
-        "/api/auth/login",
-        headers={
-            "Origin": "https://suport-ai-demo.vercel.app",
-            "Access-Control-Request-Method": "POST",
-        },
-    )
-    assert res.status_code == 200
-    assert res.headers.get("access-control-allow-origin") == "https://suport-ai-demo.vercel.app"
+    for origin in ("https://customersupport-delta-two.vercel.app", "https://suport-ai-demo.vercel.app"):
+        res = client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert res.status_code == 200
+        assert res.headers.get("access-control-allow-origin") == origin

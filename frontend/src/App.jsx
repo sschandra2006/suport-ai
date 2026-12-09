@@ -1,7 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import './App.css';
 
-const rawApiUrl = (import.meta.env.API_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000').trim().replace(/\/+$/, '');
+const envApiUrl = (import.meta.env.API_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const isLocalHostBrowser = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const fallbackApiUrl = isLocalHostBrowser ? 'http://localhost:8000' : 'https://supportai-backend-gqbg.onrender.com';
+const rawApiUrl = envApiUrl || fallbackApiUrl;
 const API_BASE_URL = /^https?:\/\//i.test(rawApiUrl) ? rawApiUrl : `https://${rawApiUrl}`;
 
 const formatMessageTime = (msg) => {
