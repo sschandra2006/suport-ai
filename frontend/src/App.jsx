@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import './App.css';
 
-const API_BASE_URL = (import.meta.env.API_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const rawApiUrl = (import.meta.env.API_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000').trim().replace(/\/+$/, '');
+const API_BASE_URL = /^https?:\/\//i.test(rawApiUrl) ? rawApiUrl : `https://${rawApiUrl}`;
 
 const formatMessageTime = (msg) => {
   if (msg.timestamp) return msg.timestamp;
@@ -75,6 +76,7 @@ function App() {
   const [registerName, setRegisterName] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [backendStatus, setBackendStatus] = useState({ state: 'checking', detail: '' });
 
   // Navigation: 'chat' | 'agent' | 'analytics' | 'evals' | 'knowledge'
   const [activeTab, setActiveTab] = useState('chat');
@@ -227,6 +229,40 @@ function App() {
     }
   }, [authFetch]);
 
+  // Ping backend /health on the login screen so connection/CORS/cold-start issues are immediately visible
+  useEffect(() => {
+    if (authToken && currentUser) return;
+    let cancelled = false;
+    const isHostedOnWeb = typeof window !== 'undefined' &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (isHostedOnWeb && /^http:\/\/(localhost|127\.0\.0\.1)/i.test(API_BASE_URL)) {
+      setBackendStatus({
+        state: 'misconfigured',
+        detail: `Frontend was built with ${API_BASE_URL}. Set API_URL in Vercel Environment Variables and Redeploy.`
+      });
+      return;
+    }
+    setBackendStatus({ state: 'checking', detail: `Connecting to ${API_BASE_URL}...` });
+    fetch(`${API_BASE_URL}/health`)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setBackendStatus({ state: 'ok', detail: `Connected to ${API_BASE_URL}` });
+        } else {
+          setBackendStatus({ state: 'error', detail: `Backend returned HTTP ${res.status} at ${API_BASE_URL}` });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBackendStatus({
+            state: 'error',
+            detail: `Unreachable: ${API_BASE_URL} (Render may be waking up, or CORS_ORIGINS is blocking this origin).`
+          });
+        }
+      });
+    return () => { cancelled = true; };
+  }, [authToken, currentUser]);
+
   // Validate stored token when authToken is present (only log out on explicit 401)
   useEffect(() => {
     if (!authToken) return;
@@ -318,8 +354,9 @@ function App() {
       localStorage.setItem('supportai_user', JSON.stringify(data.user));
       setActiveTab(data.user.role === 'customer' ? 'chat' : 'agent');
     } catch (err) {
-      const msg = err.message === 'Failed to fetch'
-        ? `Cannot reach backend at ${API_BASE_URL}. Check Render status, API_URL, and CORS_ORIGINS.`
+      const isNetworkErr = err instanceof TypeError || /failed to fetch|load failed|networkerror/i.test(err.message || '');
+      const msg = isNetworkErr
+        ? `Cannot reach backend at ${API_BASE_URL}. Check Render status, Vercel API_URL, and Render CORS_ORIGINS.`
         : (err.message || 'Unable to sign in');
       setAuthError(msg);
     } finally {
@@ -618,6 +655,11 @@ function App() {
                 🛡️ Specialist / Admin
               </button>
             </div>
+          </div>
+
+          <div className={`backend-health-pill health-${backendStatus.state}`}>
+            <span className="health-dot"></span>
+            <span>{backendStatus.detail || `API: ${API_BASE_URL}`}</span>
           </div>
         </div>
       </div>

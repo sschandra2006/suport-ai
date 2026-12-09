@@ -72,6 +72,7 @@ allow_all = "*" in allowed_origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if allow_all else allowed_origins,
+    allow_origin_regex=None if allow_all else r"^https://([a-zA-Z0-9-]+\.)*vercel\.app$",
     allow_credentials=not allow_all,
     allow_methods=["*"],
     allow_headers=["*"],

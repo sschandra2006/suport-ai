@@ -248,3 +248,15 @@ def test_dynamic_ingest_blocks_path_traversal(tmp_path, monkeypatch):
     assert res["title"] == "escape_test.txt"
     assert (tmp_path / "escape_test.txt").exists()
     assert not (tmp_path.parent.parent / "escape_test.txt").exists()
+
+
+def test_vercel_cors_preflight_allowed():
+    res = client.options(
+        "/api/auth/login",
+        headers={
+            "Origin": "https://suport-ai-demo.vercel.app",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "https://suport-ai-demo.vercel.app"

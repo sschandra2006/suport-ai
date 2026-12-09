@@ -1650,3 +1650,53 @@
 .text-warn {
   color: #d97706;
 }
+
+.backend-health-pill {
+  margin-top: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  word-break: break-all;
+}
+
+.health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.health-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.health-ok .health-dot {
+  background: #10b981;
+}
+
+.health-checking {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.health-checking .health-dot {
+  background: #3b82f6;
+}
+
+.health-error,
+.health-misconfigured {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.health-error .health-dot,
+.health-misconfigured .health-dot {
+  background: #ef4444;
+}
