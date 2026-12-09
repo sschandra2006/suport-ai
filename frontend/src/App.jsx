@@ -113,24 +113,47 @@ function App() {
     return res;
   };
 
-  // Validate stored token on mount
+  const extractErrorDetail = async (res, fallback) => {
+    try {
+      const rawText = await res.text();
+      if (!rawText) return `${fallback} (HTTP ${res.status})`;
+      const data = JSON.parse(rawText);
+      if (Array.isArray(data.detail)) {
+        return data.detail
+          .map((item) => {
+            const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+            return field ? `${field}: ${item.msg}` : item.msg;
+          })
+          .join(' | ');
+      }
+      if (typeof data.detail === 'string') return data.detail;
+      return fallback;
+    } catch {
+      return `Backend returned HTTP ${res.status}. If hosted on Render, wait ~30s for cold-start or check API_URL & CORS_ORIGINS.`;
+    }
+  };
+
+  // Validate stored token on mount (only log out on explicit 401)
   useEffect(() => {
     if (!authToken) return;
     fetch(`${API_BASE_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${authToken}` },
     })
       .then((res) => {
-        if (!res.ok) throw new Error('Invalid session');
-        return res.json();
+        if (res.status === 401) {
+          handleLogout();
+          return null;
+        }
+        return res.ok ? res.json() : null;
       })
       .then((data) => {
-        if (data.user) {
+        if (data && data.user) {
           setCurrentUser(data.user);
           localStorage.setItem('supportai_user', JSON.stringify(data.user));
         }
       })
       .catch(() => {
-        handleLogout();
+        // Keep token on transient network/cold-start errors
       });
   }, []);
 
@@ -190,17 +213,21 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || 'Authentication failed');
+        const msg = await extractErrorDetail(res, 'Authentication failed');
+        throw new Error(msg);
       }
+      const data = await res.json();
       setAuthToken(data.access_token);
       setCurrentUser(data.user);
       localStorage.setItem('supportai_token', data.access_token);
       localStorage.setItem('supportai_user', JSON.stringify(data.user));
       setActiveTab(data.user.role === 'customer' ? 'chat' : 'agent');
     } catch (err) {
-      setAuthError(err.message || 'Unable to sign in');
+      const msg = err.message === 'Failed to fetch'
+        ? `Cannot reach backend at ${API_BASE_URL}. Check Render status, API_URL, and CORS_ORIGINS.`
+        : (err.message || 'Unable to sign in');
+      setAuthError(msg);
     } finally {
       setAuthLoading(false);
     }
@@ -223,9 +250,18 @@ function App() {
     localStorage.removeItem('supportai_user');
     setAuthToken('');
     setCurrentUser(null);
+    setAuthMode('login');
+    setAuthError('');
     setMessages([]);
     setActiveTicketId(null);
     setSelectedTicket(null);
+    setAgentTickets([]);
+    setTicketConversation([]);
+    setAgentReplyText('');
+    setAnalytics(null);
+    setEvalReport(null);
+    setKnowledgeDocs([]);
+    setUploadStatus('');
     setActiveTab('chat');
   };
 
@@ -300,6 +336,9 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionId }),
       });
+      if (!res.ok) {
+        throw new Error(await extractErrorDetail(res, 'Failed to escalate chat'));
+      }
       const data = await res.json();
       if (data.ticket_id) {
         setActiveTicketId(data.ticket_id);

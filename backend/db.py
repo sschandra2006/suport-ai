@@ -2,11 +2,15 @@ import sqlite3
 import json
 import os
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 import auth
 
 DB_PATH = Path(os.getenv("SUPPORT_AI_DB", Path(__file__).resolve().parent / "support_ai.db"))
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -85,7 +89,7 @@ def init_db():
     """)
 
     # Seed standard demo accounts if users table is empty (or missing defaults)
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
     demo_accounts = [
         ("usr_customer_demo", "customer@novamart.demo", "Maya Lin", "Customer@123", "customer"),
         ("usr_agent_demo", "agent@novamart.demo", "Specialist Alex", "Specialist@123", "agent"),
@@ -122,7 +126,7 @@ def get_or_create_conversation(conv_id: str, customer_name: str = "Guest Custome
         conn.close()
         return conv
 
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
     cursor.execute(
         "INSERT INTO conversations (id, customer_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         (conv_id, customer_name, "bot_active", now, now)
@@ -141,7 +145,7 @@ def get_or_create_conversation(conv_id: str, customer_name: str = "Guest Custome
 def update_conversation_status(conv_id: str, status: str):
     conn = get_db_connection()
     cursor = conn.cursor()
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
     cursor.execute(
         "UPDATE conversations SET status = ?, updated_at = ? WHERE id = ?",
         (status, now, conv_id)
@@ -166,7 +170,7 @@ def save_message(
 ) -> Dict[str, Any]:
     conn = get_db_connection()
     cursor = conn.cursor()
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
     sources_json = json.dumps(sources or [])
 
     cursor.execute("""
@@ -222,7 +226,7 @@ def create_or_update_ticket(
 ) -> Dict[str, Any]:
     conn = get_db_connection()
     cursor = conn.cursor()
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
 
     cursor.execute("SELECT id FROM tickets WHERE id = ? OR conversation_id = ?", (ticket_id, conv_id))
     existing = cursor.fetchone()
@@ -287,7 +291,7 @@ def get_ticket_by_id(ticket_id: str) -> Optional[Dict[str, Any]]:
 def resolve_ticket(ticket_id: str, agent_name: str, notes: Optional[str] = None) -> bool:
     conn = get_db_connection()
     cursor = conn.cursor()
-    now = datetime.utcnow().isoformat()
+    now = _utc_now_iso()
     cursor.execute("""
         UPDATE tickets
         SET status = 'resolved', assigned_agent = ?, resolution_notes = ?, updated_at = ?
@@ -312,8 +316,8 @@ def resolve_ticket(ticket_id: str, agent_name: str, notes: Optional[str] = None)
 def record_feedback(msg_id: str, conv_id: str, rating: int, comment: Optional[str] = None) -> Dict[str, Any]:
     conn = get_db_connection()
     cursor = conn.cursor()
-    fb_id = f"fb_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}"
-    now = datetime.utcnow().isoformat()
+    fb_id = f"fb_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}"
+    now = _utc_now_iso()
 
     cursor.execute("""
         INSERT INTO feedback (id, message_id, conversation_id, rating, comment, created_at)
@@ -400,8 +404,8 @@ def create_user(email: str, name: str, password: str, role: str = "customer") ->
 
     conn = get_db_connection()
     cursor = conn.cursor()
-    uid = f"usr_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}"
-    now = datetime.utcnow().isoformat()
+    uid = f"usr_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}"
+    now = _utc_now_iso()
     pw_hash = auth.hash_password(password)
     cursor.execute(
         "INSERT INTO users (id, email, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
