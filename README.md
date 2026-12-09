@@ -56,7 +56,7 @@ Ready-to-use `backend/Dockerfile` and `render.yaml` are included.
 `frontend/vercel.json` is configured for Vite SPA routing.
 1. Import `support-ai/frontend` in **Vercel**.
 2. Set environment variable:
-   - `VITE_API_URL=https://<your-hosted-backend>.onrender.com`
+   - `API_URL=https://<your-hosted-backend>.onrender.com`
 3. Deploy and verify `GET https://<backend>/health` and live login at your Vercel URL.
 
 ---
